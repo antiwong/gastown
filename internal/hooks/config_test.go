@@ -41,8 +41,8 @@ func TestLoadSaveBase(t *testing.T) {
 	if len(loaded.SessionStart) != 1 {
 		t.Errorf("expected 1 SessionStart hook, got %d", len(loaded.SessionStart))
 	}
-	if len(loaded.PreCompact) != 1 {
-		t.Errorf("expected 1 PreCompact hook, got %d", len(loaded.PreCompact))
+	if len(loaded.PreCompact) != 0 {
+		t.Errorf("expected no PreCompact hooks in base (SessionStart source=compact re-primes), got %d", len(loaded.PreCompact))
 	}
 	if len(loaded.UserPromptSubmit) != 1 {
 		t.Errorf("expected 1 UserPromptSubmit hook, got %d", len(loaded.UserPromptSubmit))
@@ -249,8 +249,14 @@ func TestDefaultBase(t *testing.T) {
 	if len(cfg.SessionStart) == 0 {
 		t.Error("DefaultBase should have SessionStart hooks")
 	}
-	if len(cfg.PreCompact) == 0 {
-		t.Error("DefaultBase should have PreCompact hooks")
+	// Re-priming after compaction belongs to SessionStart(source=compact);
+	// a PreCompact prime would inject the full prime into the compacted context.
+	for _, e := range cfg.PreCompact {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "prime") {
+				t.Errorf("DefaultBase must not prime on PreCompact, got %q", h.Command)
+			}
+		}
 	}
 	if len(cfg.UserPromptSubmit) == 0 {
 		t.Error("DefaultBase should have UserPromptSubmit hooks")
@@ -1329,5 +1335,24 @@ func TestMarshalConfig(t *testing.T) {
 
 	if len(loaded.SessionStart) != 1 {
 		t.Errorf("round-trip lost SessionStart hooks")
+	}
+}
+
+func TestDefaultOverrides_CrewKeepsPreCompactHandoff(t *testing.T) {
+	crew := DefaultOverrides()["crew"]
+	if crew == nil || len(crew.PreCompact) == 0 {
+		t.Fatal("crew override must keep its PreCompact handoff cycle")
+	}
+	merged := Merge(DefaultBase(), crew)
+	found := false
+	for _, e := range merged.PreCompact {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "handoff --cycle --reason compaction") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Error("merged crew config lost the PreCompact handoff cycle")
 	}
 }

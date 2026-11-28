@@ -1071,17 +1071,11 @@ func DefaultBase() *HooksConfig {
 				},
 			},
 		},
-		PreCompact: []HookEntry{
-			{
-				Matcher: "",
-				Hooks: []Hook{
-					{
-						Type:    "command",
-						Command: gtCommand("gt prime --hook"),
-					},
-				},
-			},
-		},
+		// No PreCompact prime: Claude Code re-runs SessionStart with
+		// source=compact after compaction, and PreCompact output is carried
+		// into the compacted context, so priming in both places injected the
+		// full prime on top of the light compact prime. Crew keeps its
+		// PreCompact handoff-cycle override (see DefaultOverrides).
 		UserPromptSubmit: []HookEntry{
 			{
 				Matcher: "",

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude agents no longer get primed twice on every compaction.** The Claude
+  hook templates ran `gt prime --hook` on both `PreCompact` and `SessionStart`.
+  Claude Code re-runs `SessionStart` with `source=compact` after compaction,
+  and `PreCompact` output is carried into the compacted context, so each
+  compaction injected the full prime (AUTONOMOUS WORK MODE block, work lookup
+  with up to ~15s of retries for polecat/crew/dog) on top of the light
+  compact prime, undoing the GH#1965 no-re-announce fix. The `PreCompact`
+  prime is removed from the Claude templates and the default hooks base, and
+  `gt prime --hook` is a silent no-op when Claude reports
+  `hook_event_name=PreCompact`, so existing installs are fixed before they are
+  re-synced. Crew keeps its `PreCompact` handoff cycle; Gemini's `PreCompress`
+  prime is unchanged. Run `gt hooks sync` to drop the stale hook from
+  installed settings.
+
 ### Changed
 
 - **Dolt 2.6.0 is now the minimum supported version** (was 2.0.7). `gt install`

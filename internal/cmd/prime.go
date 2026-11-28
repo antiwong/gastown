@@ -145,6 +145,12 @@ func runPrime(cmd *cobra.Command, args []string) (retErr error) {
 
 	if primeHookMode {
 		handlePrimeHookMode(townRoot, cwd)
+		// Claude PreCompact: re-priming happens on the SessionStart(compact)
+		// hook that follows compaction. Emit nothing here and leave the
+		// handoff marker for that hook to consume.
+		if isClaudePreCompactHook() {
+			return nil
+		}
 	}
 
 	// Check for handoff marker (prevents handoff loop bug)
@@ -359,6 +365,11 @@ func handlePrimeHookMode(townRoot, cwd string) {
 
 	// Store source for compact/resume detection in runPrime
 	primeHookSource = source
+
+	if isClaudePreCompactHook() {
+		explain(true, "Claude PreCompact hook: skipping prime output (SessionStart source=compact re-primes)")
+		return
+	}
 
 	explain(true, "Session beacon: hook mode enabled, session ID from stdin")
 	for _, line := range hookSessionBeaconLines(sessionID, source) {
