@@ -659,6 +659,9 @@ func TestExecute_SaveUnlockedFailure(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("chmod-based read-only directories are not reliable on Windows")
 	}
+	if os.Getuid() == 0 {
+		t.Skip("root bypasses file permission bits, so this chmod-based failure cannot be induced")
+	}
 	setupTestRegistry(t)
 	townRoot := setupTestTown(t)
 	mgr := NewManager(townRoot)

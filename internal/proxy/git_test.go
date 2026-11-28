@@ -667,7 +667,17 @@ func TestHandleReceivePackIntegration(t *testing.T) {
 	// Build a local git repo with one commit to push.
 	localRepo := t.TempDir()
 	gitHome := t.TempDir()
-	baseEnv := append(os.Environ(),
+	// Drop inherited CA overrides: GIT_SSL_CAINFO/GIT_SSL_CAPATH take precedence
+	// over -c http.sslCAInfo, so a host-wide corporate/proxy CA bundle would make
+	// git reject the test server's certificate.
+	var inheritedEnv []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GIT_SSL_CAINFO=") || strings.HasPrefix(kv, "GIT_SSL_CAPATH=") {
+			continue
+		}
+		inheritedEnv = append(inheritedEnv, kv)
+	}
+	baseEnv := append(inheritedEnv,
 		"GIT_CONFIG_NOSYSTEM=1",
 		"HOME="+gitHome,
 		"GIT_TERMINAL_PROMPT=0", // suppress any interactive credential prompts
