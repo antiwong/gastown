@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/steveyegge/gastown/internal/atomicfile"
+	"github.com/steveyegge/gastown/internal/tmux"
 )
 
 // HookEntry represents a single hook matcher with its associated hooks.
@@ -348,6 +349,7 @@ func DefaultOverrides() map[string]*HooksConfig {
 							Type:    "command",
 							Command: gtCommand("gt tap rate-limit"),
 						},
+						activityHook(tmux.ActivityIdle),
 					},
 				},
 			},
@@ -1101,8 +1103,22 @@ func DefaultBase() *HooksConfig {
 						Type:    "command",
 						Command: gtCommand("gt mail check --inject"),
 					},
+					activityHook(tmux.ActivityBusy),
 				},
 			},
+		},
+		// Hook-reported activity: PostToolUse keeps "busy" fresh during long
+		// turns so idle detection need not rely only on pane text (#4240).
+		PostToolUse: []HookEntry{
+			{
+				Matcher: "",
+				Hooks:   []Hook{activityHook(tmux.ActivityBusy)},
+			},
+		},
+		Notification: []HookEntry{
+			{Matcher: "idle_prompt", Hooks: []Hook{activityHook(tmux.ActivityIdle)}},
+			{Matcher: "permission_prompt", Hooks: []Hook{activityHook(tmux.ActivityWaiting)}},
+			{Matcher: "agent_needs_input", Hooks: []Hook{activityHook(tmux.ActivityWaiting)}},
 		},
 		Stop: []HookEntry{
 			{
@@ -1116,6 +1132,7 @@ func DefaultBase() *HooksConfig {
 						Type:    "command",
 						Command: gtCommand("gt tap rate-limit"),
 					},
+					activityHook(tmux.ActivityIdle),
 				},
 			},
 		},
@@ -1132,7 +1149,21 @@ func DefaultBase() *HooksConfig {
 					},
 				},
 			},
+			{
+				// Any failed turn has ended: the agent is back at the prompt.
+				Matcher: "",
+				Hooks:   []Hook{activityHook(tmux.ActivityIdle)},
+			},
 		},
+	}
+}
+
+// activityHook reports Claude activity in the background: it runs on every
+// tool call, so it must not add latency to the agent's turn.
+func activityHook(state string) Hook {
+	return Hook{
+		Type:    "command",
+		Command: gtCommand("gt tap activity " + state + " >/dev/null 2>&1 &"),
 	}
 }
 

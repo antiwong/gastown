@@ -1389,3 +1389,38 @@ func TestDefaultBase_RateLimitSignalHooks(t *testing.T) {
 		t.Error("polecats must inherit the StopFailure hook")
 	}
 }
+
+func TestDefaultBase_ActivityHooks(t *testing.T) {
+	base := DefaultBase()
+	checks := []struct {
+		name    string
+		entries []HookEntry
+		matcher string
+		want    string
+	}{
+		{"UserPromptSubmit busy", base.UserPromptSubmit, "", "tap activity busy"},
+		{"PostToolUse busy", base.PostToolUse, "", "tap activity busy"},
+		{"Stop idle", base.Stop, "", "tap activity idle"},
+		{"StopFailure idle", base.StopFailure, "", "tap activity idle"},
+		{"idle_prompt idle", base.Notification, "idle_prompt", "tap activity idle"},
+		{"permission_prompt waiting", base.Notification, "permission_prompt", "tap activity waiting"},
+		{"agent_needs_input waiting", base.Notification, "agent_needs_input", "tap activity waiting"},
+	}
+	for _, c := range checks {
+		if !hasCommand(c.entries, c.matcher, c.want) {
+			t.Errorf("%s: missing %q", c.name, c.want)
+		}
+	}
+	// Activity hooks run on every tool call: they must be backgrounded.
+	for _, e := range append(base.PostToolUse, base.UserPromptSubmit...) {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "tap activity") && !strings.HasSuffix(strings.TrimSpace(h.Command), "&") {
+				t.Errorf("activity hook must run in the background: %q", h.Command)
+			}
+		}
+	}
+	merged := Merge(DefaultBase(), DefaultOverrides()["polecats"])
+	if !hasCommand(merged.Stop, "", "tap activity idle") {
+		t.Error("polecat Stop override dropped the activity idle hook")
+	}
+}

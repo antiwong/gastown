@@ -122,6 +122,10 @@
           {
             "type": "command",
             "command": "case \"${GT_ROLE:-}\" in *witness*|*refinery*|deacon*|*boot*) exit 0 ;; *) {{GT_BIN}} mail check --inject ;; esac"
+          },
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity busy >/dev/null 2>&1 &"
           }
         ]
       }
@@ -137,6 +141,10 @@
           {
             "type": "command",
             "command": "{{GT_BIN}} tap rate-limit"
+          },
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity idle >/dev/null 2>&1 &"
           }
         ]
       }
@@ -148,6 +156,55 @@
           {
             "type": "command",
             "command": "{{GT_BIN}} tap rate-limit"
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity idle >/dev/null 2>&1 &"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity busy >/dev/null 2>&1 &"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity idle >/dev/null 2>&1 &"
+          }
+        ]
+      },
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity waiting >/dev/null 2>&1 &"
+          }
+        ]
+      },
+      {
+        "matcher": "agent_needs_input",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap activity waiting >/dev/null 2>&1 &"
           }
         ]
       }

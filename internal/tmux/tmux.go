@@ -3340,6 +3340,10 @@ func shouldSendEscapeForLines(lines []string) bool {
 // interrupting an active agent and is harmless for the common (non-vim) case
 // where Enter alone submits.
 func (t *Tmux) shouldSendEscape(target string) bool {
+	// Hook-reported busy state does not depend on the TUI wording (#4240).
+	if t.hookReportsBusy(target) {
+		return false
+	}
 	lines, err := t.CapturePaneLines(target, 5)
 	if err != nil {
 		return false
@@ -3443,7 +3447,7 @@ func (t *Tmux) WaitForIdle(session string, timeout time.Duration) error {
 				break
 			}
 		}
-		if statusBarBusy {
+		if statusBarBusy || t.hookReportsBusy(session) {
 			consecutiveIdle = 0
 			time.Sleep(200 * time.Millisecond)
 			continue
@@ -3511,6 +3515,9 @@ func (t *Tmux) IsAtPrompt(session string, rc *config.RuntimeConfig) bool {
 func (t *Tmux) IsIdle(session string) bool {
 	lines, err := t.CapturePaneLines(session, 5)
 	if err != nil {
+		return false
+	}
+	if t.hookReportsBusy(session) {
 		return false
 	}
 

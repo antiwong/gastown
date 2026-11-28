@@ -97,6 +97,14 @@ var branchCheckExemptCommands = map[string]bool{
 
 // persistentPreRun runs before every command.
 func persistentPreRun(cmd *cobra.Command, args []string) error {
+	// Hook hot path (runs on every Claude tool call): skip theme, registry,
+	// stale-binary and branch checks, and — critically — the polecat
+	// heartbeat touch, which would reset an "exiting"/"idle" lifecycle state
+	// to "working".
+	if isHookHotPath(cmd) {
+		return nil
+	}
+
 	// Check if binary was built properly (via make build, not raw go build).
 	// Raw go build produces unsigned binaries that macOS may kill.
 	// Warning only - doesn't block execution.

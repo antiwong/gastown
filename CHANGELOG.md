@@ -18,6 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detection no longer breaks when Claude changes its on-screen wording. Pane
   regexes remain the fallback for other runtimes and unsynced installs. Hooks
   config now supports the `StopFailure` and `Notification` events.
+- **Hook-reported busy state for Claude agents.** `UserPromptSubmit` and
+  `PostToolUse` report `busy`, `Stop`/`StopFailure`/`Notification(idle_prompt)`
+  report `idle`, and permission/input notifications report `waiting`, via
+  `gt tap activity` (backgrounded; it skips gt's per-command pre-run, so it adds
+  no latency and never touches the polecat lifecycle heartbeat). The state lives
+  in the tmux session environment (`GT_CLAUDE_ACTIVITY`). A fresh `busy` vetoes
+  `IsIdle`, `WaitForIdle` and the nudge Escape gate even if the pane looks idle,
+  closing the fail-open path in gastownhall/gastown#4240 where a change to
+  Claude's "esc to interrupt" text would let nudges interrupt busy agents. It is
+  only a veto: without a fresh report, behaviour is unchanged.
 
 ### Fixed
 
