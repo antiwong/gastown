@@ -41,8 +41,8 @@ func TestLoadSaveBase(t *testing.T) {
 	if len(loaded.SessionStart) != 1 {
 		t.Errorf("expected 1 SessionStart hook, got %d", len(loaded.SessionStart))
 	}
-	if len(loaded.PreCompact) != 1 {
-		t.Errorf("expected 1 PreCompact hook, got %d", len(loaded.PreCompact))
+	if len(loaded.PreCompact) != 0 {
+		t.Errorf("expected no PreCompact hooks in base (SessionStart source=compact re-primes), got %d", len(loaded.PreCompact))
 	}
 	if len(loaded.UserPromptSubmit) != 1 {
 		t.Errorf("expected 1 UserPromptSubmit hook, got %d", len(loaded.UserPromptSubmit))
@@ -249,8 +249,14 @@ func TestDefaultBase(t *testing.T) {
 	if len(cfg.SessionStart) == 0 {
 		t.Error("DefaultBase should have SessionStart hooks")
 	}
-	if len(cfg.PreCompact) == 0 {
-		t.Error("DefaultBase should have PreCompact hooks")
+	// Re-priming after compaction belongs to SessionStart(source=compact);
+	// a PreCompact prime would inject the full prime into the compacted context.
+	for _, e := range cfg.PreCompact {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "prime") {
+				t.Errorf("DefaultBase must not prime on PreCompact, got %q", h.Command)
+			}
+		}
 	}
 	if len(cfg.UserPromptSubmit) == 0 {
 		t.Error("DefaultBase should have UserPromptSubmit hooks")
@@ -1329,5 +1335,92 @@ func TestMarshalConfig(t *testing.T) {
 
 	if len(loaded.SessionStart) != 1 {
 		t.Errorf("round-trip lost SessionStart hooks")
+	}
+}
+
+func TestDefaultOverrides_CrewKeepsPreCompactHandoff(t *testing.T) {
+	crew := DefaultOverrides()["crew"]
+	if crew == nil || len(crew.PreCompact) == 0 {
+		t.Fatal("crew override must keep its PreCompact handoff cycle")
+	}
+	merged := Merge(DefaultBase(), crew)
+	found := false
+	for _, e := range merged.PreCompact {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "handoff --cycle --reason compaction") {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Error("merged crew config lost the PreCompact handoff cycle")
+	}
+}
+
+func hasCommand(entries []HookEntry, matcher, substr string) bool {
+	for _, e := range entries {
+		if e.Matcher != matcher {
+			continue
+		}
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, substr) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestDefaultBase_RateLimitSignalHooks(t *testing.T) {
+	base := DefaultBase()
+	if !hasCommand(base.StopFailure, "rate_limit", "tap rate-limit") {
+		t.Error("DefaultBase must record rate limits from StopFailure(rate_limit)")
+	}
+	if !hasCommand(base.Stop, "", "tap rate-limit") {
+		t.Error("DefaultBase Stop must clear rate-limit signals")
+	}
+	// Polecats override Stop with the same matcher, which replaces the base
+	// entry: the clear hook must survive the merge.
+	merged := Merge(DefaultBase(), DefaultOverrides()["polecats"])
+	if !hasCommand(merged.Stop, "", "tap rate-limit") || !hasCommand(merged.Stop, "", "polecat-stop-check") {
+		t.Errorf("polecat Stop lost a hook: %+v", merged.Stop)
+	}
+	if !hasCommand(merged.StopFailure, "rate_limit", "tap rate-limit") {
+		t.Error("polecats must inherit the StopFailure hook")
+	}
+}
+
+func TestDefaultBase_ActivityHooks(t *testing.T) {
+	base := DefaultBase()
+	checks := []struct {
+		name    string
+		entries []HookEntry
+		matcher string
+		want    string
+	}{
+		{"UserPromptSubmit busy", base.UserPromptSubmit, "", "tap activity busy"},
+		{"PostToolUse busy", base.PostToolUse, "", "tap activity busy"},
+		{"Stop idle", base.Stop, "", "tap activity idle"},
+		{"StopFailure idle", base.StopFailure, "", "tap activity idle"},
+		{"idle_prompt idle", base.Notification, "idle_prompt", "tap activity idle"},
+		{"permission_prompt waiting", base.Notification, "permission_prompt", "tap activity waiting"},
+		{"agent_needs_input waiting", base.Notification, "agent_needs_input", "tap activity waiting"},
+	}
+	for _, c := range checks {
+		if !hasCommand(c.entries, c.matcher, c.want) {
+			t.Errorf("%s: missing %q", c.name, c.want)
+		}
+	}
+	// Activity hooks run on every tool call: they must be backgrounded.
+	for _, e := range append(base.PostToolUse, base.UserPromptSubmit...) {
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, "tap activity") && !strings.HasSuffix(strings.TrimSpace(h.Command), "&") {
+				t.Errorf("activity hook must run in the background: %q", h.Command)
+			}
+		}
+	}
+	merged := Merge(DefaultBase(), DefaultOverrides()["polecats"])
+	if !hasCommand(merged.Stop, "", "tap activity idle") {
+		t.Error("polecat Stop override dropped the activity idle hook")
 	}
 }

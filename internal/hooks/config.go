@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/steveyegge/gastown/internal/atomicfile"
+	"github.com/steveyegge/gastown/internal/tmux"
 )
 
 // HookEntry represents a single hook matcher with its associated hooks.
@@ -37,6 +38,8 @@ type HooksConfig struct {
 	UserPromptSubmit []HookEntry `json:"UserPromptSubmit,omitempty"`
 	WorktreeCreate   []HookEntry `json:"WorktreeCreate,omitempty"`
 	WorktreeRemove   []HookEntry `json:"WorktreeRemove,omitempty"`
+	StopFailure      []HookEntry `json:"StopFailure,omitempty"`
+	Notification     []HookEntry `json:"Notification,omitempty"`
 }
 
 // SettingsJSON represents the full Claude Code settings.json structure.
@@ -339,6 +342,14 @@ func DefaultOverrides() map[string]*HooksConfig {
 							Type:    "command",
 							Command: gtCommand("gt tap polecat-stop-check"),
 						},
+						{
+							// Overrides replace same-matcher base entries, so
+							// repeat the base Stop hook that clears rate-limit
+							// signals.
+							Type:    "command",
+							Command: gtCommand("gt tap rate-limit"),
+						},
+						activityHook(tmux.ActivityIdle),
 					},
 				},
 			},
@@ -784,7 +795,7 @@ func isRig(path string) bool {
 }
 
 // EventTypes returns the known hook event type names in display order.
-var EventTypes = []string{"PreToolUse", "PostToolUse", "SessionStart", "Stop", "PreCompact", "UserPromptSubmit", "WorktreeCreate", "WorktreeRemove"}
+var EventTypes = []string{"PreToolUse", "PostToolUse", "SessionStart", "Stop", "PreCompact", "UserPromptSubmit", "WorktreeCreate", "WorktreeRemove", "StopFailure", "Notification"}
 
 // GetEntries returns the hook entries for a given event type.
 func (c *HooksConfig) GetEntries(eventType string) []HookEntry {
@@ -805,6 +816,10 @@ func (c *HooksConfig) GetEntries(eventType string) []HookEntry {
 		return c.WorktreeCreate
 	case "WorktreeRemove":
 		return c.WorktreeRemove
+	case "StopFailure":
+		return c.StopFailure
+	case "Notification":
+		return c.Notification
 	default:
 		return nil
 	}
@@ -829,6 +844,10 @@ func (c *HooksConfig) SetEntries(eventType string, entries []HookEntry) {
 		c.WorktreeCreate = entries
 	case "WorktreeRemove":
 		c.WorktreeRemove = entries
+	case "StopFailure":
+		c.StopFailure = entries
+	case "Notification":
+		c.Notification = entries
 	}
 }
 
@@ -1071,17 +1090,11 @@ func DefaultBase() *HooksConfig {
 				},
 			},
 		},
-		PreCompact: []HookEntry{
-			{
-				Matcher: "",
-				Hooks: []Hook{
-					{
-						Type:    "command",
-						Command: gtCommand("gt prime --hook"),
-					},
-				},
-			},
-		},
+		// No PreCompact prime: Claude Code re-runs SessionStart with
+		// source=compact after compaction, and PreCompact output is carried
+		// into the compacted context, so priming in both places injected the
+		// full prime on top of the light compact prime. Crew keeps its
+		// PreCompact handoff-cycle override (see DefaultOverrides).
 		UserPromptSubmit: []HookEntry{
 			{
 				Matcher: "",
@@ -1090,8 +1103,22 @@ func DefaultBase() *HooksConfig {
 						Type:    "command",
 						Command: gtCommand("gt mail check --inject"),
 					},
+					activityHook(tmux.ActivityBusy),
 				},
 			},
+		},
+		// Hook-reported activity: PostToolUse keeps "busy" fresh during long
+		// turns so idle detection need not rely only on pane text (#4240).
+		PostToolUse: []HookEntry{
+			{
+				Matcher: "",
+				Hooks:   []Hook{activityHook(tmux.ActivityBusy)},
+			},
+		},
+		Notification: []HookEntry{
+			{Matcher: "idle_prompt", Hooks: []Hook{activityHook(tmux.ActivityIdle)}},
+			{Matcher: "permission_prompt", Hooks: []Hook{activityHook(tmux.ActivityWaiting)}},
+			{Matcher: "agent_needs_input", Hooks: []Hook{activityHook(tmux.ActivityWaiting)}},
 		},
 		Stop: []HookEntry{
 			{
@@ -1101,9 +1128,42 @@ func DefaultBase() *HooksConfig {
 						Type:    "command",
 						Command: gtCommand("gt costs record &"),
 					},
+					{
+						Type:    "command",
+						Command: gtCommand("gt tap rate-limit"),
+					},
+					activityHook(tmux.ActivityIdle),
 				},
 			},
 		},
+		// Structured rate-limit detection: Claude reports the limit itself, so
+		// quota rotation does not depend on scraping pane text. The Stop hook
+		// above clears the signal once a turn succeeds.
+		StopFailure: []HookEntry{
+			{
+				Matcher: "rate_limit",
+				Hooks: []Hook{
+					{
+						Type:    "command",
+						Command: gtCommand("gt tap rate-limit"),
+					},
+				},
+			},
+			{
+				// Any failed turn has ended: the agent is back at the prompt.
+				Matcher: "",
+				Hooks:   []Hook{activityHook(tmux.ActivityIdle)},
+			},
+		},
+	}
+}
+
+// activityHook reports Claude activity in the background: it runs on every
+// tool call, so it must not add latency to the agent's turn.
+func activityHook(state string) Hook {
+	return Hook{
+		Type:    "command",
+		Command: gtCommand("gt tap activity " + state + " >/dev/null 2>&1 &"),
 	}
 }
 

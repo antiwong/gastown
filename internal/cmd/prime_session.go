@@ -27,6 +27,24 @@ type hookInput struct {
 	HookEventName  string `json:"hook_event_name"`
 }
 
+// primeHookEventName is the hook_event_name from Claude Code's stdin JSON
+// ("SessionStart", "PreCompact", ...), or "" when stdin was not read.
+var primeHookEventName string
+
+// isClaudePreCompactHook reports whether this prime is running from a Claude
+// Code PreCompact hook. Claude re-runs SessionStart with source=compact after
+// every compaction, and that is where re-priming belongs. Anything printed by
+// a PreCompact hook is carried into the post-compaction context (verified on
+// Claude Code 2.1.332: it appears both in the compaction summary input and in
+// the /compact output), so running the full prime here injected the entire
+// AUTONOMOUS WORK MODE block on top of the light compact prime — undoing the
+// GH#1965 "don't re-announce after compaction" fix and costing tokens and,
+// for polecat/crew/dog roles, up to ~15s of work-lookup retries per
+// compaction. Gemini's equivalent event is "PreCompress" and still primes.
+func isClaudePreCompactHook() bool {
+	return primeHookEventName == "PreCompact"
+}
+
 // readHookSessionID reads session ID from available sources in hook mode.
 //
 // Priority (env vars first so non-Claude runtimes skip the stdin read entirely):
@@ -44,6 +62,7 @@ type hookInput struct {
 //	PreCompress:  "export GT_HOOK_SOURCE=compact && gt prime --hook"
 func readHookSessionID() (sessionID, source string) {
 	primeStructuredSessionStartOutput = false
+	primeHookEventName = ""
 	// Source can come from env (any runtime) or stdin JSON (Claude only).
 	// Check env first so it's available even when stdin provides the session ID.
 	source = os.Getenv("GT_HOOK_SOURCE")
@@ -60,6 +79,7 @@ func readHookSessionID() (sessionID, source string) {
 	//    over a potentially stale .runtime/session_id from a previous session.
 	if input := readStdinJSON(); input != nil {
 		primeStructuredSessionStartOutput = input.HookEventName == "SessionStart"
+		primeHookEventName = input.HookEventName
 		if input.SessionID != "" {
 			// Stdin source overrides env source when both are present
 			if input.Source != "" {
@@ -338,48 +358,20 @@ func detectSessionState(ctx RoleContext) SessionState {
 			}
 		}
 
-		// Fallback: query by assignee
-		hookedBeads, err := b.List(beads.ListOptions{
-			Status:   beads.StatusHooked,
-			Assignee: agentID,
-			Priority: -1,
-		})
+		// Fallback: query active assigned work across durable issues and wisps.
+		hookedBeads, err := listAssignedActiveWork(b, agentID)
 		if err == nil && len(hookedBeads) > 0 {
 			state.State = "autonomous"
 			state.HookedBead = hookedBeads[0].ID
-			return state
-		}
-		// Also check in_progress beads
-		inProgressBeads, err := b.List(beads.ListOptions{
-			Status:   "in_progress",
-			Assignee: agentID,
-			Priority: -1,
-		})
-		if err == nil && len(inProgressBeads) > 0 {
-			state.State = "autonomous"
-			state.HookedBead = inProgressBeads[0].ID
 			return state
 		}
 		// Town-level fallback: rig-level agents may have hooked HQ beads
 		// stored in townRoot/.beads. Matches prime.go and molecule_status.go. (gt-dtq7)
 		if !isTownLevelRole(agentID) && ctx.TownRoot != "" {
 			townB := beads.New(filepath.Join(ctx.TownRoot, ".beads"))
-			if townHooked, err := townB.List(beads.ListOptions{
-				Status:   beads.StatusHooked,
-				Assignee: agentID,
-				Priority: -1,
-			}); err == nil && len(townHooked) > 0 {
+			if townWork, err := listAssignedActiveWork(townB, agentID); err == nil && len(townWork) > 0 {
 				state.State = "autonomous"
-				state.HookedBead = townHooked[0].ID
-				return state
-			}
-			if townIP, err := townB.List(beads.ListOptions{
-				Status:   "in_progress",
-				Assignee: agentID,
-				Priority: -1,
-			}); err == nil && len(townIP) > 0 {
-				state.State = "autonomous"
-				state.HookedBead = townIP[0].ID
+				state.HookedBead = townWork[0].ID
 				return state
 			}
 		}

@@ -619,6 +619,9 @@ func TestBeadsRedirectTargetCheck_FixMetadataRepairFails(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows does not enforce POSIX directory write bits for this chmod-based failure path")
 	}
+	if os.Getuid() == 0 {
+		t.Skip("root bypasses file permission bits, so this chmod-based failure cannot be induced")
+	}
 
 	// Target directory exists but metadata repair can't fix it (no metadata.json,
 	// and the directory is writable so EnsureConfigYAML succeeds but with empty

@@ -29,6 +29,8 @@ Hook types:
   Stop             - Runs when Claude session stops
   WorktreeCreate   - Runs when agent worktree isolation creates a worktree
   WorktreeRemove   - Runs when agent worktree isolation removes a worktree
+  StopFailure      - Runs when a turn ends on an API error (e.g. rate_limit)
+  Notification     - Runs on Claude notifications (idle_prompt, permission_prompt, ...)
 
 Examples:
   gt hooks scan              # List all hooks in workspace

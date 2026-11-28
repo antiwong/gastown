@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/steveyegge/gastown/internal/config"
 	"github.com/steveyegge/gastown/internal/constants"
@@ -37,6 +38,16 @@ type Scanner struct {
 	patterns        []*regexp.Regexp // hard rate-limit patterns
 	warningPatterns []*regexp.Regexp // near-limit warning patterns
 	accounts        *config.AccountsConfig
+	signalRoot      string           // town root for hook-reported signals ("" = pane scan only)
+	now             func() time.Time // clock for signal expiry (tests override)
+}
+
+// WithSignalRoot makes the scanner trust rate-limit signals written by the
+// Claude Code StopFailure hook (`gt tap rate-limit`) under townRoot before it
+// falls back to scraping the pane.
+func (s *Scanner) WithSignalRoot(townRoot string) *Scanner {
+	s.signalRoot = townRoot
+	return s
 }
 
 // NewScanner creates a scanner with the given tmux client and rate-limit patterns.
@@ -134,6 +145,23 @@ func (s *Scanner) scanSession(session string) ScanResult {
 
 	// Derive account from CLAUDE_CONFIG_DIR
 	result.AccountHandle = s.resolveAccountHandle(session)
+
+	// Hook-reported signal first: structured, and immune to TUI wording changes.
+	if s.signalRoot != "" {
+		now := time.Now
+		if s.now != nil {
+			now = s.now
+		}
+		if sig := ReadSignal(s.signalRoot, session, now()); sig != nil {
+			result.RateLimited = true
+			result.MatchedLine = sig.Message
+			if result.MatchedLine == "" {
+				result.MatchedLine = "rate limit reported by StopFailure hook"
+			}
+			result.ResetsAt = sig.ResetsAt
+			return result
+		}
+	}
 
 	// Capture pane content
 	content, err := s.tmux.CapturePane(session, scanLines)

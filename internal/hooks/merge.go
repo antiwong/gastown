@@ -83,6 +83,8 @@ func applyOverride(result, override *HooksConfig) *HooksConfig {
 	result.UserPromptSubmit = mergeEntries(result.UserPromptSubmit, override.UserPromptSubmit)
 	result.WorktreeCreate = mergeEntries(result.WorktreeCreate, override.WorktreeCreate)
 	result.WorktreeRemove = mergeEntries(result.WorktreeRemove, override.WorktreeRemove)
+	result.StopFailure = mergeEntries(result.StopFailure, override.StopFailure)
+	result.Notification = mergeEntries(result.Notification, override.Notification)
 	return result
 }
 
@@ -140,6 +142,8 @@ func cloneConfig(cfg *HooksConfig) *HooksConfig {
 		UserPromptSubmit: cloneEntries(cfg.UserPromptSubmit),
 		WorktreeCreate:   cloneEntries(cfg.WorktreeCreate),
 		WorktreeRemove:   cloneEntries(cfg.WorktreeRemove),
+		StopFailure:      cloneEntries(cfg.StopFailure),
+		Notification:     cloneEntries(cfg.Notification),
 	}
 }
 

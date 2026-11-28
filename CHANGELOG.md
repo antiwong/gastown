@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Structured rate-limit detection for Claude agents.** Claude Code's
+  `StopFailure` hook (matcher `rate_limit`) now runs `gt tap rate-limit`, which
+  records a per-session signal under `.runtime/quota-signals/`; the `Stop` hook
+  clears it after the next successful turn, rotation clears it for the rotated
+  session, and it expires after 6 hours. `gt quota scan/rotate/watch` and the
+  stuck-agent check trust the signal before scraping the tmux pane, so
+  detection no longer breaks when Claude changes its on-screen wording. Pane
+  regexes remain the fallback for other runtimes and unsynced installs. Hooks
+  config now supports the `StopFailure` and `Notification` events.
+- **Hook-reported busy state for Claude agents.** `UserPromptSubmit` and
+  `PostToolUse` report `busy`, `Stop`/`StopFailure`/`Notification(idle_prompt)`
+  report `idle`, and permission/input notifications report `waiting`, via
+  `gt tap activity` (backgrounded; it skips gt's per-command pre-run, so it adds
+  no latency and never touches the polecat lifecycle heartbeat). The state lives
+  in the tmux session environment (`GT_CLAUDE_ACTIVITY`). A fresh `busy` vetoes
+  `IsIdle`, `WaitForIdle` and the nudge Escape gate even if the pane looks idle,
+  closing the fail-open path in gastownhall/gastown#4240 where a change to
+  Claude's "esc to interrupt" text would let nudges interrupt busy agents. It is
+  only a veto: without a fresh report, behaviour is unchanged.
+
+### Fixed
+
+- **Claude agents no longer get primed twice on every compaction.** The Claude
+  hook templates ran `gt prime --hook` on both `PreCompact` and `SessionStart`.
+  Claude Code re-runs `SessionStart` with `source=compact` after compaction,
+  and `PreCompact` output is carried into the compacted context, so each
+  compaction injected the full prime (AUTONOMOUS WORK MODE block, work lookup
+  with up to ~15s of retries for polecat/crew/dog) on top of the light
+  compact prime, undoing the GH#1965 no-re-announce fix. The `PreCompact`
+  prime is removed from the Claude templates and the default hooks base, and
+  `gt prime --hook` is a silent no-op when Claude reports
+  `hook_event_name=PreCompact`, so existing installs are fixed before they are
+  re-synced. Crew keeps its `PreCompact` handoff cycle; Gemini's `PreCompress`
+  prime is unchanged. Run `gt hooks sync` to drop the stale hook from
+  installed settings.
+
+### Changed
+
+- **Dolt 2.6.0 is now the minimum supported version** (was 2.0.7). `gt install`
+  (with beads) and `gt doctor` refuse an older `dolt` binary, naming the
+  installed version, the required 2.6.0, and how to upgrade
+  (`brew upgrade dolt`, or reinstall from
+  https://github.com/dolthub/dolt#installation). The hosted and per-project
+  Dolt servers run 2.6.0, whose storage older Dolt releases may not read, so
+  mixing binaries on a shared `.dolt-data` store is unsafe. Dolt 2.6.0 also
+  changed `dolt merge` to walk the full commit graph: a long-lived branch that
+  merged more than once can now report a conflict that 2.5.x resolved silently
+  by taking the newer change (`gt wl sync` / `gt wl show` run `dolt merge`).
+
 ## [1.2.1] - 2026-06-06
 
 ### Fixed

@@ -100,3 +100,80 @@ func TestReadHookSessionID_AutoGeneratesFallback(t *testing.T) {
 		t.Errorf("auto-generated id %q doesn't look like a UUID (len=%d)", id, len(id))
 	}
 }
+
+// withHookStdin feeds payload to os.Stdin through a pipe for the duration of fn,
+// mimicking how Claude Code delivers hook input.
+func withHookStdin(t *testing.T, payload string, fn func()) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("os.Pipe: %v", err)
+	}
+	if _, err := w.WriteString(payload); err != nil {
+		t.Fatalf("write stdin: %v", err)
+	}
+	w.Close()
+	old := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = old; r.Close() }()
+	fn()
+}
+
+// TestReadHookSessionID_ClaudePreCompactDetected verifies the hook event name is
+// captured so a Claude PreCompact prime can be suppressed. The payload mirrors
+// what Claude Code 2.1.332 actually sends: "trigger", and no "source".
+func TestReadHookSessionID_ClaudePreCompactDetected(t *testing.T) {
+	t.Setenv("GT_SESSION_ID", "")
+	t.Setenv("CLAUDE_SESSION_ID", "")
+	t.Setenv("GT_HOOK_SOURCE", "")
+
+	cases := []struct {
+		name, payload string
+		want          bool
+	}{
+		{"claude PreCompact", `{"session_id":"s1","hook_event_name":"PreCompact","trigger":"auto"}`, true},
+		{"claude SessionStart compact", `{"session_id":"s1","hook_event_name":"SessionStart","source":"compact"}`, false},
+		{"gemini PreCompress", `{"session_id":"s1","hook_event_name":"PreCompress"}`, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withHookStdin(t, tc.payload, func() {
+				id, _ := readHookSessionID()
+				if id != "s1" {
+					t.Fatalf("session id = %q, want s1", id)
+				}
+			})
+			if got := isClaudePreCompactHook(); got != tc.want {
+				t.Errorf("isClaudePreCompactHook() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestHandlePrimeHookMode_ClaudePreCompactSilent verifies a Claude PreCompact
+// hook prints nothing: whatever it prints is carried into the compacted context.
+func TestHandlePrimeHookMode_ClaudePreCompactSilent(t *testing.T) {
+	t.Setenv("GT_SESSION_ID", "")
+	t.Setenv("CLAUDE_SESSION_ID", "")
+	t.Setenv("GT_HOOK_SOURCE", "")
+	t.Setenv("TMUX", "")
+	oldDry := primeDryRun
+	primeDryRun = true
+	defer func() { primeDryRun = oldDry }()
+
+	dir := t.TempDir()
+	var out string
+	withHookStdin(t, `{"session_id":"s2","hook_event_name":"PreCompact","trigger":"manual"}`, func() {
+		out = captureStdout(t, func() { handlePrimeHookMode(dir, dir) })
+	})
+	if out != "" {
+		t.Errorf("PreCompact hook produced output %q, want none", out)
+	}
+
+	withHookStdin(t, `{"session_id":"s3","hook_event_name":"SessionStart","source":"compact"}`, func() {
+		out = captureStdout(t, func() { handlePrimeHookMode(dir, dir) })
+	})
+	if out == "" {
+		t.Error("SessionStart(compact) hook should still print session beacon lines")
+	}
+}

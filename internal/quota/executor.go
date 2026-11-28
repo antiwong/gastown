@@ -256,6 +256,14 @@ func (r *Rotator) executeOne(state *config.QuotaState, mu *sync.Mutex, session, 
 	state.Accounts[newAccount] = existing
 	mu.Unlock()
 
+	// 11. The session now runs on a fresh account; its old hook signal no
+	// longer describes it and would otherwise trigger another rotation.
+	if r.townRoot != "" {
+		if err := ClearSignal(r.townRoot, session); err != nil {
+			r.log.Warn("could not clear rate-limit signal for %s: %v", session, err)
+		}
+	}
+
 	result.Rotated = true
 	return result
 }
