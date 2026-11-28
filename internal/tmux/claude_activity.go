@@ -20,7 +20,7 @@ import (
 // The report is only used as a veto: a fresh "busy" makes IsIdle,
 // WaitForIdle and the nudge Escape gate treat the agent as busy even when the
 // pane looks idle. It never declares an agent idle on its own, so a missing
-// or stale report falls back to exactly the pane behaviour that existed
+// or stale report falls back to exactly the pane behavior that existed
 // before.
 
 // EnvClaudeActivity holds the latest hook-reported activity for a session.
