@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Structured rate-limit detection for Claude agents.** Claude Code's
+  `StopFailure` hook (matcher `rate_limit`) now runs `gt tap rate-limit`, which
+  records a per-session signal under `.runtime/quota-signals/`; the `Stop` hook
+  clears it after the next successful turn, rotation clears it for the rotated
+  session, and it expires after 6 hours. `gt quota scan/rotate/watch` and the
+  stuck-agent check trust the signal before scraping the tmux pane, so
+  detection no longer breaks when Claude changes its on-screen wording. Pane
+  regexes remain the fallback for other runtimes and unsynced installs. Hooks
+  config now supports the `StopFailure` and `Notification` events.
+
 ### Fixed
 
 - **Claude agents no longer get primed twice on every compaction.** The Claude

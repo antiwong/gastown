@@ -128,6 +128,8 @@ func diffHooksConfigs(current, expected *hooks.HooksConfig) []string {
 		{"UserPromptSubmit", current.UserPromptSubmit, expected.UserPromptSubmit},
 		{"WorktreeCreate", current.WorktreeCreate, expected.WorktreeCreate},
 		{"WorktreeRemove", current.WorktreeRemove, expected.WorktreeRemove},
+		{"StopFailure", current.StopFailure, expected.StopFailure},
+		{"Notification", current.Notification, expected.Notification},
 	}
 
 	for _, ht := range hookTypes {

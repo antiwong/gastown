@@ -68,6 +68,21 @@
           {
             "type": "command",
             "command": "{{GT_BIN}} costs record &"
+          },
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap rate-limit"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "matcher": "rate_limit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{GT_BIN}} tap rate-limit"
           }
         ]
       }

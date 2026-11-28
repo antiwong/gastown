@@ -34,6 +34,7 @@ import (
 	gitpkg "github.com/steveyegge/gastown/internal/git"
 	"github.com/steveyegge/gastown/internal/mayor"
 	"github.com/steveyegge/gastown/internal/polecat"
+	"github.com/steveyegge/gastown/internal/quota"
 	"github.com/steveyegge/gastown/internal/refinery"
 	"github.com/steveyegge/gastown/internal/rig"
 	"github.com/steveyegge/gastown/internal/session"
@@ -1662,7 +1663,7 @@ func (d *Daemon) restartStuckDeacon(sessionName, reason string) {
 	// Detect the rate-limit signature in the pane and let quota_dog handle
 	// account rotation instead.
 	if d.tmux != nil {
-		if pane, err := d.tmux.CapturePane(sessionName, 30); err == nil && IsClaudeUsageLimit(pane) {
+		if d.sessionUsageLimited(sessionName) {
 			d.logger.Printf("Stuck-agent-dog: Deacon paused — Claude usage-limit detected, skipping kill (quota_dog will rotate accounts). Reason: %s", reason)
 			if d.restartTracker != nil {
 				d.restartTracker.RecordPause(agentID)
@@ -3095,4 +3096,15 @@ func (d *Daemon) dispatchQueuedWork() {
 	} else if len(out) > 0 {
 		d.logger.Printf("Scheduler dispatch: %s", string(out))
 	}
+}
+
+// sessionUsageLimited reports whether a session is paused on a Claude usage
+// limit. A StopFailure(rate_limit) hook signal is authoritative; scraping the
+// pane is the fallback for runtimes and installs without that hook.
+func (d *Daemon) sessionUsageLimited(sessionName string) bool {
+	if quota.ReadSignal(d.config.TownRoot, sessionName, time.Now()) != nil {
+		return true
+	}
+	pane, err := d.tmux.CapturePane(sessionName, 30)
+	return err == nil && IsClaudeUsageLimit(pane)
 }

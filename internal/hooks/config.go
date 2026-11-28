@@ -37,6 +37,8 @@ type HooksConfig struct {
 	UserPromptSubmit []HookEntry `json:"UserPromptSubmit,omitempty"`
 	WorktreeCreate   []HookEntry `json:"WorktreeCreate,omitempty"`
 	WorktreeRemove   []HookEntry `json:"WorktreeRemove,omitempty"`
+	StopFailure      []HookEntry `json:"StopFailure,omitempty"`
+	Notification     []HookEntry `json:"Notification,omitempty"`
 }
 
 // SettingsJSON represents the full Claude Code settings.json structure.
@@ -338,6 +340,13 @@ func DefaultOverrides() map[string]*HooksConfig {
 						{
 							Type:    "command",
 							Command: gtCommand("gt tap polecat-stop-check"),
+						},
+						{
+							// Overrides replace same-matcher base entries, so
+							// repeat the base Stop hook that clears rate-limit
+							// signals.
+							Type:    "command",
+							Command: gtCommand("gt tap rate-limit"),
 						},
 					},
 				},
@@ -784,7 +793,7 @@ func isRig(path string) bool {
 }
 
 // EventTypes returns the known hook event type names in display order.
-var EventTypes = []string{"PreToolUse", "PostToolUse", "SessionStart", "Stop", "PreCompact", "UserPromptSubmit", "WorktreeCreate", "WorktreeRemove"}
+var EventTypes = []string{"PreToolUse", "PostToolUse", "SessionStart", "Stop", "PreCompact", "UserPromptSubmit", "WorktreeCreate", "WorktreeRemove", "StopFailure", "Notification"}
 
 // GetEntries returns the hook entries for a given event type.
 func (c *HooksConfig) GetEntries(eventType string) []HookEntry {
@@ -805,6 +814,10 @@ func (c *HooksConfig) GetEntries(eventType string) []HookEntry {
 		return c.WorktreeCreate
 	case "WorktreeRemove":
 		return c.WorktreeRemove
+	case "StopFailure":
+		return c.StopFailure
+	case "Notification":
+		return c.Notification
 	default:
 		return nil
 	}
@@ -829,6 +842,10 @@ func (c *HooksConfig) SetEntries(eventType string, entries []HookEntry) {
 		c.WorktreeCreate = entries
 	case "WorktreeRemove":
 		c.WorktreeRemove = entries
+	case "StopFailure":
+		c.StopFailure = entries
+	case "Notification":
+		c.Notification = entries
 	}
 }
 
@@ -1094,6 +1111,24 @@ func DefaultBase() *HooksConfig {
 					{
 						Type:    "command",
 						Command: gtCommand("gt costs record &"),
+					},
+					{
+						Type:    "command",
+						Command: gtCommand("gt tap rate-limit"),
+					},
+				},
+			},
+		},
+		// Structured rate-limit detection: Claude reports the limit itself, so
+		// quota rotation does not depend on scraping pane text. The Stop hook
+		// above clears the signal once a turn succeeds.
+		StopFailure: []HookEntry{
+			{
+				Matcher: "rate_limit",
+				Hooks: []Hook{
+					{
+						Type:    "command",
+						Command: gtCommand("gt tap rate-limit"),
 					},
 				},
 			},

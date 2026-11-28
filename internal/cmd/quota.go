@@ -234,6 +234,9 @@ func runQuotaScan(cmd *cobra.Command, args []string) error {
 	// Create scanner
 	t := ttmux.NewTmux()
 	scanner, err := quota.NewScanner(t, nil, acctCfg)
+	if scanner != nil {
+		scanner.WithSignalRoot(townRoot)
+	}
 	if err != nil {
 		return fmt.Errorf("creating scanner: %w", err)
 	}
@@ -411,6 +414,9 @@ func runQuotaRotate(cmd *cobra.Command, args []string) error {
 	// Create scanner and plan rotation
 	t := ttmux.NewTmux()
 	scanner, err := quota.NewScanner(t, nil, acctCfg)
+	if scanner != nil {
+		scanner.WithSignalRoot(townRoot)
+	}
 	if err != nil {
 		return fmt.Errorf("creating scanner: %w", err)
 	}
@@ -872,6 +878,9 @@ func runQuotaWatch(cmd *cobra.Command, args []string) error {
 func runWatchCycle(townRoot string, acctCfg *config.AccountsConfig) {
 	t := ttmux.NewTmux()
 	scanner, err := quota.NewScanner(t, nil, acctCfg)
+	if scanner != nil {
+		scanner.WithSignalRoot(townRoot)
+	}
 	if err != nil {
 		style.PrintWarning("creating scanner: %v", err)
 		return

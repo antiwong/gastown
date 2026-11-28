@@ -1356,3 +1356,36 @@ func TestDefaultOverrides_CrewKeepsPreCompactHandoff(t *testing.T) {
 		t.Error("merged crew config lost the PreCompact handoff cycle")
 	}
 }
+
+func hasCommand(entries []HookEntry, matcher, substr string) bool {
+	for _, e := range entries {
+		if e.Matcher != matcher {
+			continue
+		}
+		for _, h := range e.Hooks {
+			if strings.Contains(h.Command, substr) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestDefaultBase_RateLimitSignalHooks(t *testing.T) {
+	base := DefaultBase()
+	if !hasCommand(base.StopFailure, "rate_limit", "tap rate-limit") {
+		t.Error("DefaultBase must record rate limits from StopFailure(rate_limit)")
+	}
+	if !hasCommand(base.Stop, "", "tap rate-limit") {
+		t.Error("DefaultBase Stop must clear rate-limit signals")
+	}
+	// Polecats override Stop with the same matcher, which replaces the base
+	// entry: the clear hook must survive the merge.
+	merged := Merge(DefaultBase(), DefaultOverrides()["polecats"])
+	if !hasCommand(merged.Stop, "", "tap rate-limit") || !hasCommand(merged.Stop, "", "polecat-stop-check") {
+		t.Errorf("polecat Stop lost a hook: %+v", merged.Stop)
+	}
+	if !hasCommand(merged.StopFailure, "rate_limit", "tap rate-limit") {
+		t.Error("polecats must inherit the StopFailure hook")
+	}
+}
